@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEQ Water Storage: a 30-day outlook | Anban Ashlan Raj</title>
+<meta name="description" content="An end-to-end data science project forecasting South East Queensland's water grid storage 30 days ahead, using public Seqwater and Bureau of Meteorology data.">
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11,11,11,0.10);
+    --s1: #257de0; --s2: #f47230; --s3: #00b894; --good: #006c10;
+    --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
+      --s1: #338ced; --s2: #e76624; --s3: #00a888; --good: #53c556;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.55 var(--font); }
+  main { max-width: 980px; margin: 0 auto; padding: 40px 20px 64px; }
+  header p.kicker { margin: 0 0 6px; color: var(--ink-2); font-size: 14px; letter-spacing: .02em; }
+  h1 { font-size: 32px; line-height: 1.2; margin: 0 0 12px; letter-spacing: -0.01em; }
+  h2 { font-size: 21px; margin: 44px 0 6px; }
+  h3 { font-size: 16px; margin: 0 0 4px; }
+  p { margin: 0 0 12px; }
+  .lede { font-size: 18px; color: var(--ink); max-width: 760px; }
+  .links { display: flex; gap: 16px; flex-wrap: wrap; font-size: 14px; margin-top: 10px; }
+  a { color: var(--s1); }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 28px 0 8px; }
+  .tile { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 16px; }
+  .tile .label { font-size: 13px; color: var(--ink-2); }
+  .tile .value { font-size: 30px; font-weight: 650; margin: 2px 0; }
+  .tile .note { font-size: 13px; color: var(--ink-2); }
+  .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 18px 18px 10px; margin-top: 14px; }
+  .card .sub { color: var(--ink-2); font-size: 14px; margin-bottom: 8px; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); margin: 2px 0 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+  .swatch.band { height: 10px; opacity: .25; }
+  .chart { position: relative; width: 100%; }
+  .chart svg { display: block; width: 100%; overflow: visible; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--ring);
+         box-shadow: 0 4px 16px rgba(0,0,0,.12); border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.4;
+         white-space: nowrap; opacity: 0; transition: opacity .08s; z-index: 2; }
+  .tip b { font-weight: 600; }
+  .tip .row { display: flex; align-items: center; gap: 6px; }
+  .bars { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 12px; font-size: 14px; }
+  .barrow { display: grid; grid-template-columns: minmax(150px, 230px) 1fr 64px; gap: 4px 12px; align-items: center; }
+  .bar-track { height: 18px; position: relative; }
+  .bar { height: 100%; border-radius: 0 4px 4px 0; background: var(--s1); }
+  .bar.base { background: var(--axis); }
+  .num { font-variant-numeric: tabular-nums; text-align: right; }
+  details { margin: 6px 0 10px; font-size: 14px; }
+  summary { cursor: pointer; color: var(--ink-2); }
+  table { border-collapse: collapse; width: 100%; margin-top: 8px; font-size: 13px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--grid); }
+  th { color: var(--ink-2); font-weight: 600; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .scroll { max-height: 260px; overflow: auto; }
+  ul.findings { padding-left: 20px; margin: 8px 0; }
+  ul.findings li { margin-bottom: 10px; }
+  ol.steps li { margin-bottom: 8px; }
+  .good { color: var(--good); font-weight: 600; }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--grid); font-size: 13px; color: var(--ink-2); }
+  @media (max-width: 760px) {
+    .tiles { grid-template-columns: repeat(2, 1fr); }
+    h1 { font-size: 26px; }
+    .barrow { grid-template-columns: 1fr 64px; }
+    .barrow .bar-track { grid-column: 1 / -1; order: 3; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="kicker">Data science portfolio project · Anban Ashlan Raj</p>
+    <h1>How full will South East Queensland's water grid be in 30 days?</h1>
+    <p class="lede" id="lede"></p>
+    <div class="links">
+      <a href="__REPO_URL__">Code, tests and method on GitHub</a>
+      <a href="https://www.linkedin.com/in/anbanraj">LinkedIn</a>
+    </div>
+  </header>
+
+  <section class="tiles" aria-label="Headline numbers" id="tiles"></section>
+
+  <h2>Key findings</h2>
+  <ul class="findings" id="findings"></ul>
+
+  <h2>Grid storage since 2009</h2>
+  <div class="card">
+    <div class="sub">SEQ Water Grid storage, % of full supply, daily (cleaned). Hover for values.</div>
+    <div class="chart" id="chart-storage"></div>
+    <div class="sub" style="margin-top:14px">Monthly rainfall at Brisbane (BoM station 040913), mm. Months with fewer than 25 days observed are left blank.</div>
+    <div class="chart" id="chart-rain"></div>
+  </div>
+
+  <h2>How the forecast performed on data it had never seen</h2>
+  <div class="card">
+    <div class="sub">Each point compares storage 30 days after a forecast was made with what the model predicted. The model was retrained each January using only earlier years, so 2024–2026 are genuine out-of-sample forecasts.</div>
+    <div class="legend">
+      <span><i class="swatch" style="background:var(--s1)"></i>Actual storage</span>
+      <span><i class="swatch" style="background:var(--s2)"></i>Forecast made 30 days earlier</span>
+      <span><i class="swatch band" style="background:var(--s2)"></i><span id="band-label"></span></span>
+    </div>
+    <div class="chart" id="chart-backtest"></div>
+  </div>
+
+  <h2>Model comparison</h2>
+  <div class="card">
+    <div class="sub" id="bars-sub"></div>
+    <div class="bars" id="bars"></div>
+    <details><summary>Error by year (table)</summary><div class="scroll" id="yearly-table"></div></details>
+  </div>
+
+  <h2>Data quality findings</h2>
+  <p>Most of the work in this project was checking whether the public data can be trusted. These are the issues found and how each was handled.</p>
+  <ul class="findings" id="quality"></ul>
+
+  <h2>Method</h2>
+  <ol class="steps">
+    <li><b>Ingest.</b> Daily storage for the SEQ Water Grid, Wivenhoe, Somerset and North Pine dams (Seqwater) and daily rainfall for Brisbane and Esk (Bureau of Meteorology).</li>
+    <li><b>Validate and clean.</b> Cross-checked each grid record's % full against its volume, removed contradictory records, filled only gaps of three days or less, and spread multi-day rainfall totals over the days they cover.</li>
+    <li><b>Engineer features</b> that are known on the forecast day: current storage, the change over the last 7, 30 and 90 days, rainfall over the last 7, 30 and 90 days, and time of year.</li>
+    <li><b>Compare models against baselines</b>: "no change", the seasonal median, a median (quantile) linear regression and gradient boosting. Forecasts are capped at 100% because the grid cannot hold more than its full supply.</li>
+    <li><b>Backtest honestly</b> with a walk-forward design: for each year from <span class="by"></span>, train only on data whose outcome was known before 1 January, then forecast every day of that year.</li>
+    <li><b>Quantify uncertainty</b> with 10th and 90th percentile quantile models, and check that the 80% range really contains about 80% of outcomes.</li>
+  </ol>
+
+  <h2>Limitations and what I would do next for a client</h2>
+  <ul class="findings">
+    <li><b>The biggest driver is rain that has not fallen yet.</b> The next step is to add rainfall forecasts and seasonal outlooks (for example from the Bureau of Meteorology) as inputs, which is where real accuracy gains would come from.</li>
+    <li><b>Grid storage is actively managed.</b> Transfers between dams, desalination and flood releases are operational decisions that are not in public data. A utility client's own operations data (releases, inflows, demand) would explain much of the remaining error.</li>
+    <li><b>Rainfall at one city gauge is a proxy for catchment rainfall.</b> Gridded catchment-average rainfall would be a better input; the Esk gauge, inside the catchment, stops in the Bureau's daily files in January 2024.</li>
+    <li><b>Productionising:</b> the pipeline is packaged and tested, with automated checks on GitHub. The next step is a scheduled cloud job (for example Databricks or Azure) to refresh the data and forecast daily.</li>
+  </ul>
+
+  <footer>
+    <p><b>Data sources.</b> Storage: <a href="https://www.seqwater.com.au/historic-dam-levels">Seqwater historic dam levels</a> (automated daily data, not verified by Seqwater). Rainfall: <a href="https://www.bom.gov.au/climate/data/">Bureau of Meteorology Climate Data Online</a>, daily rainfall (IDCJAC0009), stations 040913 Brisbane and 040075 Esk Post Office. Data current to <span id="asof"></span>.</p>
+    <p>This is an independent portfolio project and is not affiliated with or endorsed by Seqwater or the Bureau of Meteorology. It is not a water-supply forecast for operational use.</p>
+  </footer>
+</main>
+
+<script id="results" type="application/json">__RESULTS_JSON__</script>
+<script>
+(() => {
+  const R = JSON.parse(document.getElementById('results').textContent);
+  const S = R.series, Q = R.quality, F = R.forecast;
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const fmtDate = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+  const pct = (v, d = 1) => (v == null ? '–' : v.toFixed(d) + '%');
+  const byName = Object.fromEntries(R.metrics.map(m => [m.model, m]));
+  const best = byName[R.best_model], none = byName['No change (baseline)'];
+  const seasonal = byName['Seasonal median (baseline)'], gbm = byName['Gradient boosting'];
+  const skill = m => Math.round(m.skill * 100);
+  const [y0, y1] = R.backtest_years;
+  document.querySelectorAll('.by').forEach(e => e.textContent = `${y0} to ${y1}`);
+  document.getElementById('asof').textContent = fmtDate(R.data_as_of);
+  document.getElementById('band-label').textContent = `${R.interval_pct}% forecast range`;
+
+  // ---- text --------------------------------------------------------------
+  document.getElementById('lede').textContent =
+    `An end-to-end forecast built from ${(Q.grid_rows_checked).toLocaleString()} days of public Seqwater storage records and Bureau of Meteorology rainfall: data validation, feature engineering, model comparison against baselines and a walk-forward backtest over ${y1 - y0 + 1} years.`;
+
+  const tiles = [
+    ['Grid storage now', pct(F.level_now), `as of ${fmtDate(F.as_of)}`],
+    [`Outlook for ${fmtDate(F.target_date)}`, pct(F.predicted_level), `${R.interval_pct}% range ${pct(F.interval_low)} to ${pct(F.interval_high)}`],
+    ['Typical forecast error', best.mae.toFixed(2) + ' pts', `${skill(best)}% smaller than assuming no change`],
+    [`Reliability of the ${R.interval_pct}% range`, pct(R.interval_coverage * 100), `of actual outcomes fell inside it (target ${R.interval_pct}%)`],
+  ];
+  document.getElementById('tiles').innerHTML = tiles.map(([l, v, n]) =>
+    `<div class="tile"><div class="label">${l}</div><div class="value">${v}</div><div class="note">${n}</div></div>`).join('');
+
+  const findings = [
+    `<b>Thirty days ahead, grid storage is fairly predictable.</b> Across ${R.backtest_days.toLocaleString()} out-of-sample forecasts (${y0}–${y1}), the best model's typical error was <span class="good">${best.mae.toFixed(2)} percentage points</span>, against ${none.mae.toFixed(2)} for simply assuming no change: ${skill(best)}% better.`,
+    `<b>Most of that gain comes from seasonality, not machine learning.</b> A plain seasonal median scores ${seasonal.mae.toFixed(2)} points, within ${(seasonal.mae - best.mae).toFixed(2)} of the best model, and gradient boosting (${gbm.mae.toFixed(2)}) does worse than both. Past rainfall adds little because the next month depends mostly on rain that has not fallen yet. The honest recommendation is a simple, explainable model rather than a complex one.`,
+    `<b>The uncertainty range is well calibrated.</b> The model's ${R.interval_pct}% range contained ${pct(R.interval_coverage * 100)} of actual outcomes in the backtest, so it can be trusted for planning in a way a single number cannot.`,
+    `<b>The public data needed real cleaning before any modelling.</b> ${Q.grid_rows_rejected} storage records contradict their own volume figures, the grid's definition changed in 2008–09, and some dams report more than 100% full (details below).`,
+  ];
+  document.getElementById('findings').innerHTML = findings.map(f => `<li>${f}</li>`).join('');
+
+  const rej = Object.entries(Q.grid_rejected_by_year).map(([y, n]) => `${n} in ${y}`).join(', ');
+  const over = Object.entries(Q.days_over_100pct).map(([d, n]) => `${d.replace(' (Lake Samsonvale)', '')} ${n.toLocaleString()} days`).join(', ');
+  const quality = [
+    `<b>The grid's definition changed in 2008–09.</b> Dividing volume by % full gives the grid's implied capacity: about ${(Q.pre_2009_capacity_ml[0] / 1e6).toFixed(2)} million ML in late 2008 and ${(Q.pre_2009_capacity_ml[1] / 1e6).toFixed(2)} million ML in early 2009, settling at ${(Q.grid_capacity_ml / 1e6).toFixed(2)} million ML from August 2009. Earlier percentages describe a different set of dams, so the analysis starts in August 2009.`,
+    `<b>${Q.grid_rows_rejected} records contradict themselves</b> (${rej}). For example, on ${fmtDate(Q.grid_rejected_example.date)} the grid reads ${pct(Q.grid_rejected_example.pct)} full, but its reported volume of ${Q.grid_rejected_example.ml.toLocaleString()} ML is only ${pct(Q.grid_rejected_example.pct_implied_by_volume)} of capacity. Any record whose implied capacity was more than 1% off was removed rather than trusted.`,
+    `<b>Individual dams report more than 100% full</b> (${over}). This happens during flood events and after Seqwater lowered the full supply level at some dams for safety upgrades, so percentages are not comparable over time. That is why this project forecasts the grid total, which stays within 0–100%.`,
+    `<b>Rainfall records have gaps and are mostly unverified.</b> Brisbane is missing ${Q.brisbane_missing_days} days since August 2009 (${pct(Q.brisbane_coverage * 100)} coverage), and ${Math.round(Q.brisbane_unchecked_share * 100)}% of its values have not completed the Bureau's quality control. Rolling rainfall totals are left blank when more than 20% of the window is missing.`,
+    `<b>City rainfall is a reasonable proxy for the catchment.</b> Monthly totals at Brisbane and at Esk (inside the Wivenhoe catchment) have a correlation of ${Q.brisbane_esk_monthly_corr.toFixed(2)} over ${Q.brisbane_esk_months} months. Esk could not be used directly because its daily record stops on ${fmtDate(Q.esk_last_date)}, and ${Q.esk_accumulated_days} of its days since 2009 are multi-day totals that had to be spread out.`,
+  ];
+  document.getElementById('quality').innerHTML = quality.map(f => `<li>${f}</li>`).join('');
+
+  // ---- model comparison bars ---------------------------------------------
+  const maxMae = Math.max(...R.metrics.map(m => m.mae));
+  document.getElementById('bars-sub').textContent =
+    `Mean absolute error of the 30-day forecast, percentage points, ${R.backtest_days.toLocaleString()} out-of-sample days (${y0}–${y1}). Shorter is better; grey bars are the simple baselines every model has to beat.`;
+  document.getElementById('bars').innerHTML = R.metrics.map(m => {
+    const isBase = m.model.includes('baseline');
+    return `<div class="barrow"><div class="name">${m.model}</div><div class="bar-track"><div class="bar${isBase ? ' base' : ''}" style="width:${(m.mae / maxMae * 100).toFixed(1)}%"></div></div><div class="num">${m.mae.toFixed(2)}</div></div>`;
+  }).join('');
+  const models = R.metrics.map(m => m.model);
+  document.getElementById('yearly-table').innerHTML =
+    `<table><thead><tr><th>Year</th>${models.map(m => `<th class="n">${m}</th>`).join('')}</tr></thead><tbody>` +
+    Object.entries(R.yearly_mae).map(([y, row]) => `<tr><td>${y}</td>${models.map(m => `<td class="n">${row[m].toFixed(2)}</td>`).join('')}</tr>`).join('') +
+    `</tbody></table>`;
+
+  // ---- tiny SVG chart helpers ----------------------------------------------
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs = {}, parent) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  const toTime = iso => Date.parse(iso + 'T00:00:00Z');
+  const niceTicks = (lo, hi, n) => {
+    const step = Math.pow(10, Math.floor(Math.log10((hi - lo) / n)));
+    const mult = [1, 2, 5, 10].find(m => (hi - lo) / (step * m) <= n) || 10;
+    const s = step * mult, out = [];
+    for (let v = Math.ceil(lo / s) * s; v <= hi + 1e-9; v += s) out.push(+v.toFixed(6));
+    return out;
+  };
+  const yearTicks = (t0, t1, maxTicks) => {
+    const ya = new Date(t0).getUTCFullYear(), yb = new Date(t1).getUTCFullYear();
+    const every = Math.max(1, Math.ceil((yb - ya + 1) / maxTicks));
+    const out = [];
+    for (let y = ya; y <= yb; y++) { const t = Date.UTC(y, 0, 1); if (t >= t0 && t <= t1 && (y % every === 0)) out.push(t); }
+    return out;
+  };
+
+  function frame(container, height, yDomain, xDomain, yFmt) {
+    container.innerHTML = '';
+    const W = container.clientWidth, H = height, m = { t: 10, r: 14, b: 26, l: 44 };
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img' }, container);
+    const x = t => m.l + (t - xDomain[0]) / (xDomain[1] - xDomain[0]) * (W - m.l - m.r);
+    const y = v => m.t + (1 - (v - yDomain[0]) / (yDomain[1] - yDomain[0])) * (H - m.t - m.b);
+    const gGrid = el('g', {}, svg);
+    for (const v of niceTicks(yDomain[0], yDomain[1], 5)) {
+      el('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: css('--grid'), 'stroke-width': 1 }, gGrid);
+      const tx = el('text', { x: m.l - 8, y: y(v) + 4, 'text-anchor': 'end', 'font-size': 12, fill: css('--ink-2') }, gGrid);
+      tx.textContent = yFmt(v);
+    }
+    el('line', { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, stroke: css('--axis'), 'stroke-width': 1 }, gGrid);
+    const maxT = Math.max(2, Math.floor((W - m.l - m.r) / 70));
+    for (const t of yearTicks(xDomain[0], xDomain[1], maxT)) {
+      el('line', { x1: x(t), x2: x(t), y1: H - m.b, y2: H - m.b + 4, stroke: css('--axis') }, gGrid);
+      const tx = el('text', { x: x(t), y: H - 8, 'text-anchor': 'middle', 'font-size': 12, fill: css('--ink-2') }, gGrid);
+      tx.textContent = new Date(t).getUTCFullYear();
+    }
+    return { svg, x, y, W, H, m };
+  }
+
+  const pathFor = (ts, vs, x, y) => {
+    let d = '', pen = false;
+    ts.forEach((t, i) => {
+      const v = vs[i];
+      if (v == null) { pen = false; return; }
+      d += (pen ? 'L' : 'M') + x(t).toFixed(1) + ',' + y(v).toFixed(1);
+      pen = true;
+    });
+    return d;
+  };
+
+  function hover(container, f, ts, rowsAt) {
+    const tip = document.createElement('div'); tip.className = 'tip'; container.appendChild(tip);
+    const cross = el('line', { y1: f.m.t, y2: f.H - f.m.b, stroke: css('--axis'), 'stroke-width': 1, visibility: 'hidden' }, f.svg);
+    const dots = el('g', {}, f.svg);
+    const hit = el('rect', { x: f.m.l, y: 0, width: f.W - f.m.l - f.m.r, height: f.H, fill: 'transparent' }, f.svg);
+    const nearest = px => {
+      let lo = 0, hi = ts.length - 1;
+      while (hi - lo > 1) { const mid = (lo + hi) >> 1; (f.x(ts[mid]) < px ? lo = mid : hi = mid); }
+      return Math.abs(f.x(ts[lo]) - px) < Math.abs(f.x(ts[hi]) - px) ? lo : hi;
+    };
+    const move = e => {
+      const r = f.svg.getBoundingClientRect();
+      const px = (e.clientX - r.left) * (f.W / r.width);
+      const i = nearest(px), cx = f.x(ts[i]);
+      const info = rowsAt(i);
+      cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible');
+      dots.innerHTML = '';
+      info.points.forEach(p => { if (p.v != null) el('circle', { cx, cy: f.y(p.v), r: 4, fill: p.color, stroke: css('--surface'), 'stroke-width': 2 }, dots); });
+      tip.innerHTML = `<b>${info.title}</b>` + info.rows.map(rw => `<div class="row">${rw.color ? `<i class="swatch" style="background:${rw.color}"></i>` : ''}${rw.text}</div>`).join('');
+      tip.style.opacity = 1;
+      const scale = r.width / f.W, left = cx * scale;
+      tip.style.left = Math.min(Math.max(left + 12, 0), r.width - tip.offsetWidth - 4) + 'px';
+      if (left + 12 + tip.offsetWidth > r.width) tip.style.left = Math.max(left - tip.offsetWidth - 12, 0) + 'px';
+      tip.style.top = '6px';
+    };
+    hit.addEventListener('pointermove', move);
+    hit.addEventListener('pointerleave', () => { tip.style.opacity = 0; cross.setAttribute('visibility', 'hidden'); dots.innerHTML = ''; });
+  }
+
+  // ---- chart 1: storage ----------------------------------------------------
+  function drawStorage() {
+    const c = document.getElementById('chart-storage');
+    const ts = S.grid_dates.map(toTime);
+    const f = frame(c, 260, [20, 100], [ts[0], ts[ts.length - 1]], v => v + '%');
+    el('path', { d: pathFor(ts, S.grid_pct, f.x, f.y), fill: 'none', stroke: css('--s1'), 'stroke-width': 2, 'stroke-linejoin': 'round' }, f.svg);
+    hover(c, f, ts, i => ({
+      title: fmtDate(S.grid_dates[i]),
+      points: [{ v: S.grid_pct[i], color: css('--s1') }],
+      rows: [{ color: css('--s1'), text: `Grid storage ${pct(S.grid_pct[i])}` }],
+    }));
+  }
+
+  // ---- chart 1b: rainfall --------------------------------------------------
+  function drawRain() {
+    const c = document.getElementById('chart-rain');
+    const ts = S.rain_months.map(toTime);
+    const end = Date.parse(S.grid_dates[S.grid_dates.length - 1] + 'T00:00:00Z');
+    const maxR = Math.max(...S.rain_mm.filter(v => v != null));
+    const f = frame(c, 150, [0, Math.ceil(maxR / 100) * 100], [toTime(S.grid_dates[0]), end], v => v);
+    const bw = Math.max(1, (f.W - f.m.l - f.m.r) / ts.length - 1);
+    ts.forEach((t, i) => {
+      const v = S.rain_mm[i]; if (v == null || v <= 0) return;
+      const h = f.y(0) - f.y(v);
+      el('rect', { x: f.x(t), y: f.y(v), width: bw, height: Math.max(h, 0.5), fill: css('--s3'), rx: Math.min(2, bw / 2) }, f.svg);
+    });
+    hover(c, f, ts, i => ({
+      title: new Date(ts[i]).toLocaleDateString('en-AU', { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+      points: [],
+      rows: [{ color: css('--s3'), text: S.rain_mm[i] == null ? 'Too few days observed' : `Rainfall ${S.rain_mm[i].toFixed(0)} mm` }],
+    }));
+  }
+
+  // ---- chart 2: backtest --------------------------------------------------
+  function drawBacktest() {
+    const c = document.getElementById('chart-backtest');
+    const ts = S.backtest_dates.map(toTime);
+    const all = [...S.backtest_low, ...S.backtest_high, ...S.backtest_actual].filter(v => v != null);
+    const lo = Math.floor(Math.min(...all) / 5) * 5, hi = Math.min(100, Math.ceil(Math.max(...all) / 5) * 5);
+    const f = frame(c, 280, [lo, hi], [ts[0], ts[ts.length - 1]], v => v + '%');
+    let top = '', bottom = '';
+    ts.forEach((t, i) => { top += (i ? 'L' : 'M') + f.x(t).toFixed(1) + ',' + f.y(S.backtest_high[i]).toFixed(1); });
+    for (let i = ts.length - 1; i >= 0; i--) bottom += 'L' + f.x(ts[i]).toFixed(1) + ',' + f.y(S.backtest_low[i]).toFixed(1);
+    el('path', { d: top + bottom + 'Z', fill: css('--s2'), opacity: 0.18 }, f.svg);
+    el('path', { d: pathFor(ts, S.backtest_predicted, f.x, f.y), fill: 'none', stroke: css('--s2'), 'stroke-width': 2, 'stroke-linejoin': 'round' }, f.svg);
+    el('path', { d: pathFor(ts, S.backtest_actual, f.x, f.y), fill: 'none', stroke: css('--s1'), 'stroke-width': 2, 'stroke-linejoin': 'round' }, f.svg);
+    hover(c, f, ts, i => ({
+      title: fmtDate(S.backtest_dates[i]),
+      points: [{ v: S.backtest_actual[i], color: css('--s1') }, { v: S.backtest_predicted[i], color: css('--s2') }],
+      rows: [
+        { color: css('--s1'), text: `Actual ${pct(S.backtest_actual[i])}` },
+        { color: css('--s2'), text: `Forecast ${pct(S.backtest_predicted[i])}` },
+        { text: `${R.interval_pct}% range ${pct(S.backtest_low[i])} to ${pct(S.backtest_high[i])}` },
+      ],
+    }));
+  }
+
+  const drawAll = () => { drawStorage(); drawRain(); drawBacktest(); };
+  drawAll();
+  let timer; window.addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(drawAll, 150); });
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawAll);
+})();
+</script>
+</body>
+</html>
